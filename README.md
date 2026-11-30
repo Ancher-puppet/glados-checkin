@@ -1,10 +1,10 @@
 # GLaDOS 每日自动签到
 
-由 GitHub Actions 在云端运行，个人 Mac 无需开机。使用指定版本的 Chrome 打开官方签到页，由原页面完成 challenge、proof 和 Cloudflare Turnstile；出现标准验证勾选框时，通过键盘操作后等待网站生成真实验证令牌。
+由 GitHub Actions 在云端运行，个人 Mac 无需开机。使用 Google Chrome 稳定版 打开官方签到页，由原页面完成 challenge、proof 和 Cloudflare Turnstile；出现标准验证勾选框时，通过键盘操作后等待网站生成真实验证令牌。
 
 **2026-11-15 已用本仓库账号完成云端严格测试：验证令牌存在、状态 `ok`，网站返回今日已签到，设备不匹配问题已解决。** 当天此前已手动签到，因此本次没有新增积分，次日首次自动到账仍待定时运行验收。2026-11-27 的定时运行随后确认新签到到账 13 积分。
 
-GitHub Actions 使用 Google 官方 Chrome for Testing 稳定版构建。运行器镜像升级不会自动更改签到浏览器的版本。
+GitHub Actions 从 Google 安装官方稳定版 Chrome，并在日志记录实际版本。
 
 ## 运行时间
 

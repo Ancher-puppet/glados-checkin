@@ -51,15 +51,12 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           if [ "$NATIVE_CHROME" = "1" ]; then
-            # Pin the stable patch we verify instead of inheriting the runner's early Chrome build.
-            chrome_version=158.0.8127.88
-            curl --fail --silent --show-error --location --retry 3 \
-              --output "$RUNNER_TEMP/glados-chrome.zip" \
-              "https://storage.googleapis.com/chrome-for-testing-public/${chrome_version}/linux64/chrome-linux64.zip"
-            unzip -q "$RUNNER_TEMP/glados-chrome.zip" -d "$RUNNER_TEMP/glados-browser"
-            chrome="$RUNNER_TEMP/glados-browser/chrome-linux64/chrome"
-            "$chrome" --version
-            echo "GLADOS_CHROME_BINARY=$chrome" >> "$GITHUB_ENV"
+            # Use the official stable channel and its system sandbox integration.
+            package="$RUNNER_TEMP/google-chrome-stable.deb"
+            curl --fail --silent --show-error --location --retry 3 --output "$package" \
+              https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo dpkg -i "$package"
+            google-chrome --version
           else
             python -m playwright install --with-deps chromium webkit firefox
           fi

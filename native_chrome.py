@@ -1,6 +1,5 @@
 """Run an isolated system Chrome and operate the official verification widget."""
 
-import os
 import shutil
 import socket
 import subprocess
@@ -13,12 +12,8 @@ from urllib.request import urlopen
 
 @contextmanager
 def launch_chrome(playwright):
-    configured = os.environ.get("GLADOS_CHROME_BINARY")
-    if configured:
-        executable = shutil.which(configured)
-    else:
-        executable = next((p for name in ("google-chrome", "google-chrome-stable", "chromium")
-                           if (p := shutil.which(name))), None)
+    executable = next((p for name in ("google-chrome", "google-chrome-stable", "chromium")
+                       if (p := shutil.which(name))), None)
     if not executable:
         raise RuntimeError("System Chrome is unavailable")
     with tempfile.TemporaryDirectory(prefix="glados-chrome-") as profile:
