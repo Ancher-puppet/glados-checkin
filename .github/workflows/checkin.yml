@@ -50,17 +50,28 @@ jobs:
           NATIVE_CHROME: ${{ (github.event_name == 'schedule' || inputs.native_chrome) && '1' || '0' }}
         run: |
           python -m pip install -r requirements.txt
-          if [ "$NATIVE_CHROME" != "1" ]; then
+          if [ "$NATIVE_CHROME" = "1" ]; then
+            # Pin the stable patch we verify instead of inheriting the runner's early Chrome build.
+            chrome_version=158.0.8127.88
+            curl --fail --silent --show-error --location --retry 3 \
+              --output "$RUNNER_TEMP/glados-chrome.zip" \
+              "https://storage.googleapis.com/chrome-for-testing-public/${chrome_version}/linux64/chrome-linux64.zip"
+            unzip -q "$RUNNER_TEMP/glados-chrome.zip" -d "$RUNNER_TEMP/glados-browser"
+            chrome="$RUNNER_TEMP/glados-browser/chrome-linux64/chrome"
+            "$chrome" --version
+            echo "GLADOS_CHROME_BINARY=$chrome" >> "$GITHUB_ENV"
+          else
             python -m playwright install --with-deps chromium webkit firefox
           fi
-          google-chrome --version
       - name: Install official Safari automation support
         if: ${{ inputs.native_safari }}
         run: |
           python -m pip install selenium==4.47.0
           sudo /usr/bin/safaridriver --enable
       - name: Check in through the official page
+        id: website
         if: ${{ !inputs.native_safari }}
+        continue-on-error: true
         env:
           GLADOS_COOKIE: ${{ secrets.GLADOS_COOKIE }}
           GLADOS_USER_AGENT: ${{ secrets.GLADOS_USER_AGENT }}
@@ -74,6 +85,54 @@ jobs:
           GLADOS_USER_AGENT: ${{ secrets.GLADOS_USER_AGENT }}
           GLADOS_VERIFY_BROWSER: ${{ inputs.verify_browser && '1' || '0' }}
         run: python safari_checkin.py
+
+      # Only default-branch Chrome runs may update the alert state.
+      - name: Restore previous check-in alert state
+        if: >-
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          (github.event_name == 'schedule' || inputs.native_chrome) &&
+          (steps.website.outcome == 'failure' || steps.website.outputs.verified_checkin == 'true')
+        id: alert_cache
+        uses: actions/cache/restore@v5.1.0
+        with:
+          path: .checkin-alert-state
+          key: glados-checkin-alert-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: glados-checkin-alert-v1-
+      - name: Decide whether to report a failure
+        id: alert
+        if: ${{ steps.website.outcome == 'failure' || steps.website.outputs.verified_checkin == 'true' }}
+        env:
+          CHECKIN_OUTCOME: ${{ steps.website.outcome }}
+          TRACK_ALERT: ${{ steps.alert_cache.outcome == 'success' }}
+        run: |
+          previous=unknown
+          if [[ "$TRACK_ALERT" == true && -f .checkin-alert-state ]]; then
+            previous=$(cat .checkin-alert-state)
+          fi
+          if [[ "$CHECKIN_OUTCOME" == failure ]]; then
+            if [[ "$previous" == failing ]]; then
+              echo '自动签到仍失败。此故障已提醒，详见签到步骤日志。' >> "$GITHUB_STEP_SUMMARY"
+              echo '::warning::自动签到仍失败，已抑制重复邮件。'
+            else
+              echo 'notify=true' >> "$GITHUB_OUTPUT"
+              if [[ "$TRACK_ALERT" == true ]]; then
+                echo failing > .checkin-alert-state
+                echo 'save=true' >> "$GITHUB_OUTPUT"
+              fi
+            fi
+          elif [[ "$previous" == failing ]]; then
+            echo healthy > .checkin-alert-state
+            echo 'save=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save check-in alert state
+        if: ${{ steps.alert.outputs.save == 'true' }}
+        uses: actions/cache/save@v5.1.0
+        with:
+          path: .checkin-alert-state
+          key: glados-checkin-alert-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Report check-in failure
+        if: ${{ !cancelled() && steps.alert.outputs.notify == 'true' }}
+        run: exit 1
 
   keepalive:
     if: github.event_name == 'schedule' && github.event.schedule == '37 0 1 * *'

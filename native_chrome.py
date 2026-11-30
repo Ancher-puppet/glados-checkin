@@ -1,5 +1,6 @@
 """Run an isolated system Chrome and operate the official verification widget."""
 
+import os
 import shutil
 import socket
 import subprocess
@@ -12,8 +13,12 @@ from urllib.request import urlopen
 
 @contextmanager
 def launch_chrome(playwright):
-    executable = next((p for name in ("google-chrome", "google-chrome-stable", "chromium")
-                       if (p := shutil.which(name))), None)
+    configured = os.environ.get("GLADOS_CHROME_BINARY")
+    if configured:
+        executable = shutil.which(configured)
+    else:
+        executable = next((p for name in ("google-chrome", "google-chrome-stable", "chromium")
+                           if (p := shutil.which(name))), None)
     if not executable:
         raise RuntimeError("System Chrome is unavailable")
     with tempfile.TemporaryDirectory(prefix="glados-chrome-") as profile:
@@ -124,4 +129,6 @@ def wait_for_verification(page, required, timeout=45):
         if not activated:
             activated = activate_checkbox(page)
         page.wait_for_timeout(300)
+    frame_loaded = any(urlsplit(frame.url).hostname == "challenges.cloudflare.com" for frame in page.frames)
+    print(f"官网验证超时：验证框载入={frame_loaded}，勾选框已操作={activated}。", flush=True)
     return False

@@ -123,6 +123,38 @@ def summary(text):
             file.write(text + "\n\n")
 
 
+def prepare_checkin(page, native):
+    """Retry one fresh page load if Chrome never received verification."""
+    from native_chrome import wait_for_verification
+
+    attempts = 2 if native else 1
+    for attempt in range(1, attempts + 1):
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/user/checkin/challenge"
+                                  and urlsplit(response.url).netloc == "glados.cloud", timeout=45000) as pending:
+            page.goto(BASE + "/console/checkin", wait_until="domcontentloaded", timeout=45000)
+        challenge = pending.value.json()
+        if not isinstance(challenge, dict) or challenge.get("code") != 0 or not challenge.get("nonce"):
+            raise CheckinError("官网签到验证初始化失败，未提交签到。")
+        button = page.get_by_role("button", name=re.compile(r"^(check\s*in|签到)$", re.I))
+        button.wait_for(state="visible", timeout=45000)
+        if not native:
+            return button
+        button.scroll_into_view_if_needed()
+        if wait_for_verification(page, bool(challenge.get("turnstile"))):
+            print("官网验证已就绪，即将由原页面提交签到。", flush=True)
+            return button
+        if attempt < attempts:
+            print("官网验证超时，重新打开签到页再试一次。", flush=True)
+    raise CheckinError("两次页面加载均未完成官网验证，未提交签到。")
+
+
+def mark_verified_checkin():
+    filename = os.environ.get("GITHUB_OUTPUT")
+    if filename:
+        with open(filename, "a", encoding="utf-8") as file:
+            file.write("verified_checkin=true\n")
+
+
 def run():
     from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 
@@ -132,7 +164,7 @@ def run():
     engine = "原生 Chrome" if native else browser_name(ua)
     print("使用官方网页签到，浏览器引擎：" + engine, flush=True)
     with sync_playwright() as playwright:
-        from native_chrome import launch_chrome, wait_for_verification
+        from native_chrome import launch_chrome
         manager = launch_chrome(playwright) if native else nullcontext(getattr(playwright, engine).launch(headless=False))
         with manager as browser:
             options = {"user_agent": ua, "locale": "en-US", "timezone_id": "Asia/Shanghai"}
@@ -154,19 +186,7 @@ def run():
                 if checked_today(before) and not verify:
                     summary("今日已签到：已核对北京时间今日积分流水，无需重复提交。")
                     return
-                with page.expect_response(lambda response: urlsplit(response.url).path == "/api/user/checkin/challenge"
-                                          and urlsplit(response.url).netloc == "glados.cloud", timeout=45000) as pending:
-                    page.goto(BASE + "/console/checkin", wait_until="domcontentloaded", timeout=45000)
-                challenge = pending.value.json()
-                if not isinstance(challenge, dict) or challenge.get("code") != 0 or not challenge.get("nonce"):
-                    raise CheckinError("官网签到验证初始化失败，未提交签到。")
-                button = page.get_by_role("button", name=re.compile(r"^(check\s*in|签到)$", re.I))
-                button.wait_for(state="visible", timeout=45000)
-                if native:
-                    button.scroll_into_view_if_needed()
-                    if not wait_for_verification(page, bool(challenge.get("turnstile"))):
-                        raise CheckinError("云端 Chrome 未完成官网验证，未提交签到。")
-                    print("官网验证已就绪，即将由原页面提交签到。", flush=True)
+                button = prepare_checkin(page, native)
 
                 def is_checkin(response):
                     parsed = urlsplit(response.url)
@@ -201,6 +221,8 @@ def run():
                     summary("官方网页返回今日已签到；本次未新增签到奖励。")
                 else:
                     summary("官方网页的签到接口已确认成功。")
+                if verified_browser(info):
+                    mark_verified_checkin()
             except BrowserTimeout:
                 raise CheckinError("网页等待超时：可能需要人工验证、登录已失效或页面发生变化；没有确认签到成功。") from None
             finally:

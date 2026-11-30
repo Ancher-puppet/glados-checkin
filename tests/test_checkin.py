@@ -1,7 +1,10 @@
 import unittest
+from contextlib import redirect_stdout
 from datetime import date
+from io import StringIO
+from unittest.mock import MagicMock, patch
 
-from checkin import CheckinError, checked_today, classify, credentials, redact, verification_info, verified_browser
+from checkin import CheckinError, checked_today, classify, credentials, prepare_checkin, redact, verification_info, verified_browser
 
 
 class ResultTests(unittest.TestCase):
@@ -62,6 +65,28 @@ class ResultTests(unittest.TestCase):
         self.assertTrue(verified_browser(info))
         self.assertNotIn("secret", str(info))
         self.assertTrue(verified_browser(verification_info({"nonce": "private", "tsState": "off"})))
+
+
+class VerificationRetryTests(unittest.TestCase):
+    def setUp(self):
+        self.page = MagicMock()
+        pending = self.page.expect_response.return_value.__enter__.return_value
+        pending.value.json.return_value = {"code": 0, "nonce": "test-only", "turnstile": True}
+
+    @patch("native_chrome.wait_for_verification", side_effect=[False, True])
+    def test_reloads_once_before_returning_submit_button(self, verify):
+        with redirect_stdout(StringIO()):
+            self.assertIs(prepare_checkin(self.page, native=True), self.page.get_by_role.return_value)
+        self.assertEqual(self.page.goto.call_count, 2)
+        self.assertEqual(verify.call_count, 2)
+        self.page.get_by_role.return_value.click.assert_not_called()
+
+    @patch("native_chrome.wait_for_verification", return_value=False)
+    def test_never_submits_if_both_verification_attempts_time_out(self, verify):
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(CheckinError, "未提交签到"):
+            prepare_checkin(self.page, native=True)
+        self.assertEqual(verify.call_count, 2)
+        self.page.get_by_role.return_value.click.assert_not_called()
 
 
 if __name__ == "__main__":
