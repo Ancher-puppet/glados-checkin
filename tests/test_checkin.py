@@ -81,6 +81,18 @@ class VerificationRetryTests(unittest.TestCase):
         self.assertEqual(verify.call_count, 2)
         self.page.get_by_role.return_value.click.assert_not_called()
 
+    @patch("native_chrome.wait_for_verification")
+    def test_verification_finishes_before_waiting_for_the_checkin_button(self, verify):
+        events = []
+        verify.side_effect = lambda *args: events.append("verified") or True
+        button = self.page.get_by_role.return_value
+        button.wait_for.side_effect = lambda **kwargs: events.append("button ready")
+
+        with redirect_stdout(StringIO()):
+            self.assertIs(prepare_checkin(self.page, native=True), button)
+
+        self.assertEqual(events, ["verified", "button ready"])
+
     @patch("native_chrome.wait_for_verification", return_value=False)
     def test_never_submits_if_both_verification_attempts_time_out(self, verify):
         with redirect_stdout(StringIO()), self.assertRaisesRegex(CheckinError, "未提交签到"):

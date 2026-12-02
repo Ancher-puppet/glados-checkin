@@ -129,19 +129,20 @@ def prepare_checkin(page, native):
 
     attempts = 2 if native else 1
     for attempt in range(1, attempts + 1):
+        print(f"正在打开官网签到页（第 {attempt} 次）。", flush=True)
         with page.expect_response(lambda response: urlsplit(response.url).path == "/api/user/checkin/challenge"
                                   and urlsplit(response.url).netloc == "glados.cloud", timeout=45000) as pending:
             page.goto(BASE + "/console/checkin", wait_until="domcontentloaded", timeout=45000)
         challenge = pending.value.json()
         if not isinstance(challenge, dict) or challenge.get("code") != 0 or not challenge.get("nonce"):
             raise CheckinError("官网签到验证初始化失败，未提交签到。")
-        button = page.get_by_role("button", name=re.compile(r"^(check\s*in|签到)$", re.I))
-        button.wait_for(state="visible", timeout=45000)
-        if not native:
-            return button
-        button.scroll_into_view_if_needed()
-        if wait_for_verification(page, bool(challenge.get("turnstile"))):
-            print("官网验证已就绪，即将由原页面提交签到。", flush=True)
+        required = bool(challenge.get("turnstile"))
+        print(f"已载入签到验证，官网要求人机验证={required}。", flush=True)
+        # The site labels the disabled control "Verification required" until verification finishes.
+        if not native or wait_for_verification(page, required):
+            print("正在等待官网签到按钮就绪。", flush=True)
+            button = page.get_by_role("button", name=re.compile(r"^(check\s*in|签到)$", re.I))
+            button.wait_for(state="visible", timeout=45000)
             return button
         if attempt < attempts:
             print("官网验证超时，重新打开签到页再试一次。", flush=True)
