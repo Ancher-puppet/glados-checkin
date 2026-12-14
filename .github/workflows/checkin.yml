@@ -2,15 +2,13 @@ name: GLaDOS 每日签到
 
 on:
   schedule:
-    - cron: '7 1 * * *'  # 北京时间 09:07，实际运行可能延迟
+    - cron: '7 1 * * *'  # 北京时间 09:07
 
 permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: glados-checkin
-  cancel-in-progress: false
+concurrency: glados-checkin
 
 jobs:
   checkin:
@@ -18,35 +16,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      # 云端机器每次都是新的：只允许北京时间当天创建的第一个计划任务查询。
-      - name: 检查当天任务记录
-        id: guard
+      - name: 获取代码
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 检查今日任务并准备环境
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           day=$(TZ=Asia/Shanghai date +%F)
-          since=$(date -u -d "$day 00:00:00 +0800" +%FT%TZ)
+          since=$(date -u -d "$day 00:00 +0800" +%FT%TZ)
           first=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checkin.yml/runs" \
             -f event=schedule -f "created=>=$since" --jq '[.workflow_runs[].id] | min')
           [[ "$first" =~ ^[0-9]+$ ]] || { echo '无法读取任务记录。'; exit 1; }
-          if [[ "$first" == "$GITHUB_RUN_ID" ]]; then
-            echo "day=$day" >> "$GITHUB_OUTPUT"
-          else
-            echo '跳过：今天只运行一次。' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$first" != "$GITHUB_RUN_ID" ]]; then
+            echo '今天已运行，跳过。' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
-      - uses: actions/checkout@v7.0.1
-        if: steps.guard.outputs.day != ''
-        with:
-          persist-credentials: false
-      - name: 安装 Playwright
-        if: steps.guard.outputs.day != ''
-        run: python3 -m pip install -q -r requirements.txt
+          echo "DAY=$day" >> "$GITHUB_ENV"
+          env -u GH_TOKEN python3 -m pip install -q -r requirements.txt
+
       - name: 签到并核对积分
-        if: steps.guard.outputs.day != ''
+        if: env.DAY != ''
         env:
-          DAY: ${{ steps.guard.outputs.day }}
           GLADOS_COOKIE: ${{ secrets.GLADOS_COOKIE }}
           GLADOS_USER_AGENT: ${{ secrets.GLADOS_USER_AGENT }}
-        run: |
-          [[ "$(TZ=Asia/Shanghai date +%F)" == "$DAY" ]] || exit 1
-          xvfb-run -a python3 checkin.py
+        run: xvfb-run -a python3 checkin.py

@@ -162,19 +162,18 @@ def run():
 def main():
     try:
         message = run()
+        status = 0
     except CheckinError as error:
-        message = str(error)
+        message, status = str(error), 1
     except (Error, ValueError, OSError):
-        message = '无法确认签到结果，请查看官网。'
-    else:
-        print(message)
-        if summary := os.getenv('GITHUB_STEP_SUMMARY'):
-            Path(summary).write_text(message + '\n', encoding='utf-8')
-        return 0
-    print(f'{message} {PAGE}')
+        message, status = '无法确认签到结果。', 1
+
+    if status:
+        message += f' [打开签到页]({PAGE})'
+    print(message)
     if summary := os.getenv('GITHUB_STEP_SUMMARY'):
-        Path(summary).write_text(f'{message} [打开签到页]({PAGE})\n', encoding='utf-8')
-    return 1
+        Path(summary).write_text(message + '\n', encoding='utf-8')
+    return status
 
 
 if __name__ == '__main__':
