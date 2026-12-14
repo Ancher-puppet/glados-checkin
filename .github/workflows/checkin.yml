@@ -1,4 +1,4 @@
-name: GLaDOS 签到提醒（仅查积分）
+name: GLaDOS 每日签到
 
 on:
   schedule:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  reminder:
+  checkin:
     if: github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -28,16 +28,20 @@ jobs:
           since=$(date -u -d "$day 00:00:00 +0800" +%FT%TZ)
           first=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checkin.yml/runs" \
             -f event=schedule -f "created=>=$since" --jq '[.workflow_runs[].id] | min')
+          [[ "$first" =~ ^[0-9]+$ ]] || { echo '无法读取任务记录。'; exit 1; }
           if [[ "$first" == "$GITHUB_RUN_ID" ]]; then
             echo "day=$day" >> "$GITHUB_OUTPUT"
           else
-            echo '非当天首个任务或记录无法确认，未访问官网。' >> "$GITHUB_STEP_SUMMARY"
+            echo '跳过：今天只运行一次。' >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/checkout@v7.0.1
         if: steps.guard.outputs.day != ''
         with:
           persist-credentials: false
-      - name: 核对今日积分；未确认时请打开摘要中的官网链接
+      - name: 安装 Playwright
+        if: steps.guard.outputs.day != ''
+        run: python3 -m pip install -q -r requirements.txt
+      - name: 签到并核对积分
         if: steps.guard.outputs.day != ''
         env:
           DAY: ${{ steps.guard.outputs.day }}
@@ -45,4 +49,4 @@ jobs:
           GLADOS_USER_AGENT: ${{ secrets.GLADOS_USER_AGENT }}
         run: |
           [[ "$(TZ=Asia/Shanghai date +%F)" == "$DAY" ]] || exit 1
-          python3 checkin.py
+          xvfb-run -a python3 checkin.py
