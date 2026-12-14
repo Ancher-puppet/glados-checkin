@@ -48,6 +48,13 @@ class OneShotTests(unittest.TestCase):
         self.assertIn('已经签', self.run_case(self.done))
         self.submit.assert_not_called()
 
+    @patch.dict(os.environ, {'GLADOS_CHECK_ONLY': '1'})
+    def test_manual_after_daily_run_never_submits(self):
+        with self.assertRaisesRegex(checkin.CheckinError, '请手动签到'):
+            self.run_case(self.empty)
+        self.assertIn('已经签', self.run_case(self.done))
+        self.submit.assert_not_called()
+
     def test_check_once_and_verify(self):
         self.assertIn('签到成功', self.run_case(self.empty, self.done))
         self.submit.assert_called_once()

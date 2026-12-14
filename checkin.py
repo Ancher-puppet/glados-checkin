@@ -129,6 +129,8 @@ def checkin(context, today):
 
     if recorded():
         return '今天已经签过了。'
+    if os.getenv('GLADOS_CHECK_ONLY') == '1':
+        raise CheckinError('今天已运行过，未查到签到记录，请手动签到。')
     data = submit_once(context, today)
     if not recorded():
         raise CheckinError('已提交，暂未查到今天的签到记录。')

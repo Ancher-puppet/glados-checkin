@@ -1,6 +1,7 @@
 name: GLaDOS 每日签到
 
 on:
+  workflow_dispatch:
   schedule:
     - cron: '7 1 * * *'  # 北京时间 09:07
 
@@ -12,7 +13,7 @@ concurrency: glados-checkin
 
 jobs:
   checkin:
-    if: github.run_attempt == '1'
+    if: github.run_attempt == '1' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
@@ -27,12 +28,17 @@ jobs:
         run: |
           day=$(TZ=Asia/Shanghai date +%F)
           since=$(date -u -d "$day 00:00 +0800" +%FT%TZ)
-          first=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checkin.yml/runs" \
-            -f event=schedule -f "created=>=$since" --jq '[.workflow_runs[].id] | min')
+          set -o pipefail
+          first=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checkin.yml/runs" \
+            -f "created=>=$since" --jq '.workflow_runs[].id' | sort -n | sed -n '1p')
           [[ "$first" =~ ^[0-9]+$ ]] || { echo '无法读取任务记录。'; exit 1; }
           if [[ "$first" != "$GITHUB_RUN_ID" ]]; then
-            echo '今天已运行，跳过。' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              echo 'GLADOS_CHECK_ONLY=1' >> "$GITHUB_ENV"
+            else
+              echo '今天已运行，跳过。' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
           fi
           echo "DAY=$day" >> "$GITHUB_ENV"
           env -u GH_TOKEN python3 -m pip install -q -r requirements.txt

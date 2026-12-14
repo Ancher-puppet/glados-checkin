@@ -13,6 +13,10 @@ GitHub Actions 每天北京时间 09:07 自动签到。当天已签就跳过，�
    | `GLADOS_COOKIE` | 请求头中的 `Cookie` 值 |
    | `GLADOS_USER_AGENT` | 同一请求的 `User-Agent` 值 |
 
+## 手动运行
+
+打开 **Actions → GLaDOS 每日签到 → Run workflow**，选择 `main` 并确认。手动和定时任务共用每天一次的签到机会。当天再次手动运行时，只查积分。
+
 ## 查看结果
 
 在 **Actions → GLaDOS 每日签到** 查看当天结果。签到失败时，任务会标红，摘要里有[手动签到入口](https://glados.cloud/console/checkin)。遇到网页验证、超时或网站拒绝时，当天不再重试。
